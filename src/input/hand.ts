@@ -8,6 +8,7 @@ import {
   ViewGrab,
   type Zone,
   assignRoles,
+  trackHands,
   mapToViewport,
   palmCenter,
   palmSize,
@@ -19,6 +20,10 @@ const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 const MOVE_EPSILON = 0.003;
+// A hand missing for longer than this starts fresh, placed by its left/right label.
+const TRACK_MS = 300;
+// Opening a grasp passes through a pinch, so the hand that just let go can't move the view for a moment.
+const RELEASE_VIEW_BLOCK_MS = 300;
 
 export type HandStatus = 'off' | 'loading' | 'running' | 'error';
 export type HandEvent = 'cancel';
@@ -65,6 +70,10 @@ export class HandInput implements InputSource {
   private buildViewGrab = new ViewGrab();
   private state: InputFrame = { cursor: null, pressed: false, pressCount: 0, releaseCount: 0, gesture: 'none', lastActive: 0 };
   private viewState: InputFrame = { cursor: null, pressed: false, pressCount: 0, releaseCount: 0, gesture: 'none', lastActive: 0 };
+  /** Where each slot's hand was last seen (image space), to keep hands in their slots. */
+  private lastSeen: Array<{ x: number; y: number; t: number } | null> = [null, null];
+  private holding = [false, false];
+  private releasedAt = [-Infinity, -Infinity];
 
   /** Camera to use; remembered across reloads. Empty = browser default. */
   deviceId = loadCameraChoice();
@@ -151,10 +160,29 @@ export class HandInput implements InputSource {
     const labels = result.handedness.map((h) => h[0]?.categoryName);
     const xs = result.landmarks.map((lm) => palmCenter(lm).x);
     const roles = assignRoles(labels, xs, this.swapHands);
-    const buildIdx = roles.indexOf('build');
-    const viewIdx = roles.indexOf('view');
+    const centers = result.landmarks.map((lm) => palmCenter(lm));
+    const prev = this.lastSeen.map((p) => (p && now - p.t < TRACK_MS ? p : null));
+    const slots = trackHands(prev, centers, roles);
+    slots.forEach((slot, i) => (this.lastSeen[slot] = { ...centers[i], t: now }));
+    const buildIdx = slots.indexOf(0);
+    const viewIdx = slots.indexOf(1);
     this.updateBuild(buildIdx >= 0 ? result.landmarks[buildIdx] : null, buildIdx >= 0 ? result.worldLandmarks[buildIdx] : null, now);
     this.updateView(viewIdx >= 0 ? result.landmarks[viewIdx] : null, viewIdx >= 0 ? result.worldLandmarks[viewIdx] : null, now);
+  }
+
+  /**
+   * Whether each hand (index into handFrames()) is holding a brick. A holding hand's pinch doesn't
+   * move the view, so carrying and letting go never shift the camera under the brick.
+   */
+  setHolding(holding: readonly boolean[], now: number) {
+    holding.forEach((h, i) => {
+      if (this.holding[i] && !h) this.releasedAt[i] = now;
+      this.holding[i] = h;
+    });
+  }
+
+  private viewBlocked(slot: number, now: number) {
+    return this.holding[slot] || now - this.releasedAt[slot] < RELEASE_VIEW_BLOCK_MS;
   }
 
   /** View-hand motion accumulated since the last call. */
@@ -184,7 +212,7 @@ export class HandInput implements InputSource {
     const previous = this.viewGestures.gesture;
     const started = this.viewGestures.update(world);
     if (started === 'fist') this.events.push('cancel');
-    const pinched = this.viewGestures.gesture === 'pinch';
+    const pinched = this.viewGestures.gesture === 'pinch' && !this.viewBlocked(1, now);
     const c = palmCenter(lm);
     const t = now / 1000;
     // Mirrored so that moving the hand to the user's right is positive.
@@ -246,8 +274,8 @@ export class HandInput implements InputSource {
       lastActive: moved || pressed !== wasGrasping || previous !== this.gestures.gesture ? now : this.state.lastActive,
     };
 
-    // Either hand's pinch moves the camera; grasp and point are reserved for object/UI actions.
-    const pinching = this.gestures.gesture === 'pinch';
+    // Either hand's pinch moves the camera, unless it is holding a brick; grasp and point are reserved for object/UI actions.
+    const pinching = this.gestures.gesture === 'pinch' && !this.viewBlocked(0, now);
     const p = {
       x: this.bx.filter(1 - center.x, t),
       y: this.by.filter(center.y, t),

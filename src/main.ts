@@ -296,6 +296,7 @@ function frame(now: number) {
 
   if (active === hand || interaction.hasHandGrab) interaction.updateHands(hand.handFrames(), now);
   else interaction.update(f?.cursor ?? null, pressStarted, now, f?.gesture ?? 'none', releaseStarted);
+  hand.setHolding([0, 1].map((i) => interaction.isHandGrabbing(i)), now);
   view.render();
 
   hand.handFrames().forEach((handFrame, i) => {

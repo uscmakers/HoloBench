@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OneEuroFilter } from './oneEuro';
-import { type Point3, ViewGrab, assignRoles, mapToViewport, palmCenter, pinchRatio } from './handMath';
+import { type Point3, ViewGrab, assignRoles, mapToViewport, palmCenter, pinchRatio, trackHands } from './handMath';
 
 const zone = { x0: 0.2, y0: 0.2, x1: 0.8, y1: 0.8 };
 
@@ -76,6 +76,28 @@ describe('assignRoles', () => {
   });
   it('swaps roles for left-handed use', () => {
     expect(assignRoles(['Left', 'Right'], [0.3, 0.7], true)).toEqual(['view', 'build']);
+  });
+});
+
+describe('trackHands', () => {
+  const a = { x: 0.3, y: 0.5 };
+  const b = { x: 0.7, y: 0.5 };
+  it('uses labels for hands that just appeared', () => {
+    expect(trackHands([null, null], [a, b], ['view', 'build'])).toEqual([1, 0]);
+    expect(trackHands([null, null], [a], ['build'])).toEqual([0]);
+  });
+  it('keeps both hands in their slots when the labels flip', () => {
+    expect(trackHands([a, b], [{ x: 0.32, y: 0.5 }, { x: 0.68, y: 0.5 }], ['view', 'build'])).toEqual([0, 1]);
+    expect(trackHands([a, b], [{ x: 0.68, y: 0.5 }, { x: 0.32, y: 0.5 }], ['build', 'view'])).toEqual([1, 0]);
+  });
+  it('keeps a lone hand in its slot when its label flips', () => {
+    expect(trackHands([null, b], [{ x: 0.71, y: 0.5 }], ['build'])).toEqual([1]);
+  });
+  it('lets a second hand in beside a tracked one', () => {
+    expect(trackHands([a, null], [b, { x: 0.31, y: 0.5 }], ['build', 'build'])).toEqual([1, 0]);
+  });
+  it('falls back to labels for a hand far from where any hand was', () => {
+    expect(trackHands([a, null], [{ x: 0.9, y: 0.1 }], ['view'])).toEqual([1]);
   });
 });
 

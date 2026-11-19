@@ -74,6 +74,42 @@ export function assignRoles(labels: Array<string | undefined>, xs: number[], swa
   return swap ? roles.map((r) => (r === 'build' ? 'view' : 'build')) : roles;
 }
 
+/** Farther than this (image units) from where a hand was, a detection counts as a different hand. */
+const MAX_TRACK_JUMP = 0.2;
+
+/**
+ * Keeps each hand in the same slot (0 = build, 1 = view) from frame to frame by following its
+ * position. MediaPipe's left/right label can flip for a frame, which used to swap the hands'
+ * cursors mid-action; here labels (`roles`) only decide for a hand that has just appeared.
+ * prev: each slot's last position, or null if that slot has no recent hand.
+ * Returns the slot of each detection in `points`.
+ */
+export function trackHands(
+  prev: ReadonlyArray<{ x: number; y: number } | null>,
+  points: ReadonlyArray<{ x: number; y: number }>,
+  roles: Role[],
+): number[] {
+  const slotOf = (r: Role) => (r === 'build' ? 0 : 1);
+  const d = (a: { x: number; y: number } | null, b: { x: number; y: number }) =>
+    a ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity;
+  if (points.length === 1) {
+    const best = d(prev[0], points[0]) <= d(prev[1], points[0]) ? 0 : 1;
+    return d(prev[best], points[0]) < MAX_TRACK_JUMP ? [best] : [slotOf(roles[0])];
+  }
+  if (points.length !== 2) return [];
+  if (prev[0] && prev[1]) {
+    const same = d(prev[0], points[0]) + d(prev[1], points[1]);
+    const swapped = d(prev[0], points[1]) + d(prev[1], points[0]);
+    return same <= swapped ? [0, 1] : [1, 0];
+  }
+  const known = prev[0] ? 0 : prev[1] ? 1 : -1;
+  if (known >= 0) {
+    const near = d(prev[known], points[0]) <= d(prev[known], points[1]) ? 0 : 1;
+    if (d(prev[known], points[near]) < MAX_TRACK_JUMP) return near === 0 ? [known, 1 - known] : [1 - known, known];
+  }
+  return roles.map(slotOf);
+}
+
 export interface ViewDelta {
   /** Horizontal move, viewport units, positive = user's right. */
   dx: number;
