@@ -1,10 +1,11 @@
 :root {
-  --bg: #070a12;
-  --panel: rgba(14, 20, 34, 0.82);
-  --line: rgba(79, 216, 255, 0.35);
+  /* Hologram: black, bright cyan lines and white text, readable in a dark room or on a projector. */
+  --bg: #000000;
+  --panel: rgba(0, 0, 0, 0.88);
+  --line: rgba(79, 216, 255, 0.75);
   --accent: #4fd8ff;
-  --text: #e6f2ff;
-  --muted: #8aa0b8;
+  --text: #ffffff;
+  --muted: #b4d4ea;
   --ok: #6effa8;
   --bad: #ff6b6b;
 }
@@ -36,7 +37,7 @@ body.free-build #brick-sizes, body.free-build #brick-tools { display: flex; }
 .color-chip { width: 30px; height: 30px; min-width: 30px; padding: 0; border-radius: 50%;
   background: var(--chip); border-color: rgba(230,242,255,0.6); }
 
-#gallery { position: fixed; inset: 0; z-index: 5; padding: 32px 48px; background: rgba(7,10,18,0.88);
+#gallery { position: fixed; inset: 0; z-index: 5; padding: 32px 48px; background: rgba(0,0,0,0.92);
   backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 20px; overflow: auto; }
 #gallery[hidden] { display: none; }
 .gallery-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

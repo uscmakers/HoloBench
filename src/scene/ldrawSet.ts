@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LDrawLoader } from 'three/examples/jsm/loaders/LDrawLoader.js';
+import { hologramize } from './hologram';
 
 export interface SetInfo {
   id: string;
@@ -135,12 +136,7 @@ export class LDrawSetView {
 
     model.rotation.x = Math.PI;
     model.scale.setScalar(LDU);
-    model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
+    hologramize(model);
     // In anchor coordinates the set stands on y = 0 with its first piece centred on the origin.
     this.anchor.position.set(0, 0, 0);
     this.anchor.rotation.set(0, 0, 0);
@@ -451,6 +447,7 @@ async function renderPreview(info: SetInfo): Promise<SetPreview> {
   const model = await new LDrawLoader().loadAsync(`${import.meta.env.BASE_URL}ldraw/models/${encodeURIComponent(info.file)}`);
   model.rotation.x = Math.PI;
   model.scale.setScalar(LDU);
+  hologramize(model);
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model);
   const center = box.getCenter(new THREE.Vector3());

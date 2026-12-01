@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BRICK_DEFS, type Brick, type Placement, footprintSize } from '../model/bricks';
 import type { BuildModel } from '../model/build';
+import { HOLO_ACCENT, HOLO_BG, outlineColor, selfLight } from './hologram';
 
 // World units: 1 stud = 1 unit (8 mm), so 1 plate = 0.4 units (3.2 mm).
 const PLATE = 0.4;
@@ -20,6 +21,7 @@ export class BuildView {
 
   private brickMeshes = new Map<string, { key: string; obj: THREE.Object3D }>();
   private materials = new Map<string, THREE.MeshStandardMaterial>();
+  private outlineMaterials = new Map<string, THREE.LineBasicMaterial>();
   private pickTargets: THREE.Object3D[] = [];
   private ghost: THREE.Object3D | null = null;
   private ghostKey = '';
@@ -37,20 +39,14 @@ export class BuildView {
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color('#070a12');
-    this.scene.fog = new THREE.Fog('#070a12', 60, 120);
+    // No shadows: with no baseplate there is nothing for them to fall on.
+    this.scene.background = new THREE.Color(HOLO_BG);
+    this.scene.fog = new THREE.Fog(HOLO_BG, 60, 120);
     this.scene.add(this.hemi);
-    const sun = this.sun;
-    sun.position.set(18, 30, 12);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const s = Math.max(model.width, model.depth) * 0.7;
-    Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 100 });
-    this.scene.add(sun);
+    this.sun.position.set(18, 30, 12);
+    this.scene.add(this.sun);
 
     this.camera.position.copy(this.homePosition());
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -60,7 +56,7 @@ export class BuildView {
     this.controls.maxPolarAngle = Math.PI * 0.45;
     this.controls.enableDamping = true;
 
-    this.buildBaseplate();
+    this.buildFloor();
     model.onChange(() => this.sync());
     this.sync();
     new ResizeObserver(() => this.resize()).observe(container);
@@ -102,7 +98,7 @@ export class BuildView {
     const key = `${p.type}/${p.rot}`;
     if (!this.ghost || key !== this.ghostKey) {
       if (this.ghost) this.scene.remove(this.ghost);
-      this.ghost = makeBrick(p, this.ghostMaterial, false);
+      this.ghost = makeBrick(p, this.ghostMaterial);
       this.ghostKey = key;
       this.scene.add(this.ghost);
     }
@@ -125,7 +121,7 @@ export class BuildView {
         const material = new THREE.MeshStandardMaterial({
           color: item.color, transparent: true, opacity: 0.55, depthWrite: false,
         });
-        const obj = makeBrick(item.placement, material, false);
+        const obj = makeBrick(item.placement, material);
         this.scene.add(obj);
         ghost = { obj, material, key };
         this.stackGhosts.set(item.id, ghost);
@@ -158,11 +154,8 @@ export class BuildView {
     this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(s));
   }
 
-  /** Projectors wash out dark scenes: lift the background and lighting so dark bricks stay readable. */
+  /** Projectors wash out colors: brighter lights. The background stays black, which a projector shows as no light. */
   setProjectorMode(on: boolean) {
-    const bg = on ? '#1b2438' : '#070a12';
-    (this.scene.background as THREE.Color).set(bg);
-    (this.scene.fog as THREE.Fog).color.set(bg);
     this.hemi.intensity = on ? 2 : 1.1;
     this.sun.intensity = on ? 3 : 2.2;
   }
@@ -216,7 +209,7 @@ export class BuildView {
       let entry = this.brickMeshes.get(b.id);
       if (!entry || entry.key !== key) {
         if (entry) this.removeBrick(b.id);
-        const obj = makeBrick(b, this.material(b.color), true);
+        const obj = makeBrick(b, this.material(b.color), this.outline(b.color));
         obj.userData.brickId = b.id;
         this.scene.add(obj);
         this.pickTargets.push(obj);
@@ -241,50 +234,61 @@ export class BuildView {
     let m = this.materials.get(color);
     if (!m) {
       m = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.0 });
+      selfLight(m);
       this.materials.set(color, m);
     }
     return m;
   }
 
-  private buildBaseplate() {
-    const { width: W, depth: D } = this.model;
-    const mat = new THREE.MeshStandardMaterial({ color: '#2b3a55', roughness: 0.6 });
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(W, PLATE, D), mat);
-    plate.position.y = -PLATE / 2;
-    plate.receiveShadow = true;
-    this.scene.add(plate);
-    this.pickTargets.push(plate);
-
-    const studs = new THREE.InstancedMesh(studGeometry, mat, W * D);
-    const m = new THREE.Matrix4();
-    let i = 0;
-    for (let x = 0; x < W; x++) {
-      for (let z = 0; z < D; z++) {
-        m.setPosition(x + 0.5 - W / 2, STUD_HEIGHT / 2, z + 0.5 - D / 2);
-        studs.setMatrixAt(i++, m);
-      }
+  private outline(color: string) {
+    let m = this.outlineMaterials.get(color);
+    if (!m) {
+      m = new THREE.LineBasicMaterial({ color: outlineColor(color) });
+      this.outlineMaterials.set(color, m);
     }
-    studs.receiveShadow = true;
-    this.scene.add(studs);
+    return m;
+  }
 
-    // Holographic edge glow.
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 0.1, PLATE, D + 0.1)),
-      new THREE.LineBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.7 }),
+  /** No baseplate: a faint grid with a bright border marks the build area, over an invisible floor to aim at. */
+  private buildFloor() {
+    const { width: W, depth: D } = this.model;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }));
+    this.scene.add(floor);
+    this.pickTargets.push(floor);
+
+    const points: number[] = [];
+    for (let x = 1; x < W; x++) points.push(x - W / 2, 0, -D / 2, x - W / 2, 0, D / 2);
+    for (let z = 1; z < D; z++) points.push(-W / 2, 0, z - D / 2, W / 2, 0, z - D / 2);
+    const grid = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
+      new THREE.LineBasicMaterial({ color: HOLO_ACCENT, transparent: true, opacity: 0.14, depthWrite: false }),
     );
-    edges.position.y = -PLATE / 2;
-    this.scene.add(edges);
+    this.scene.add(grid);
+
+    const border = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2)),
+      new THREE.LineBasicMaterial({ color: HOLO_ACCENT }),
+    );
+    this.scene.add(border);
   }
 }
 
-/** A brick mesh with its origin at the min corner of its footprint, bottom face at y = 0. */
-function makeBrick(p: Placement, material: THREE.Material, shadows: boolean): THREE.Object3D {
+/**
+ * A brick mesh with its origin at the min corner of its footprint, bottom face at y = 0.
+ * With `outline`, the body's edges are drawn in it, so the brick stands out on black.
+ */
+function makeBrick(p: Placement, material: THREE.Material, outline?: THREE.LineBasicMaterial): THREE.Object3D {
   const { w, d } = footprintSize(p.type, p.rot);
   const h = BRICK_DEFS[p.type].height * PLATE;
   const group = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(w - GAP, h - GAP, d - GAP), material);
   body.position.set(w / 2, h / 2, d / 2);
   group.add(body);
+  if (outline) {
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), outline);
+    edges.position.copy(body.position);
+    group.add(edges);
+  }
   for (let i = 0; i < w; i++) {
     for (let j = 0; j < d; j++) {
       const stud = new THREE.Mesh(studGeometry, material);
@@ -292,10 +296,6 @@ function makeBrick(p: Placement, material: THREE.Material, shadows: boolean): TH
       group.add(stud);
     }
   }
-  group.traverse((o) => {
-    o.castShadow = shadows;
-    o.receiveShadow = shadows;
-  });
   return group;
 }
 
