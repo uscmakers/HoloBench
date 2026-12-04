@@ -195,3 +195,73 @@ describe('independent hand grabs', () => {
     expect(BuildModel.fromJSON(model.toJSON()).toJSON()).toEqual(model.toJSON());
   });
 });
+
+describe('carrying a set piece', () => {
+  function carrying() {
+    const s = setup();
+    s.view.brickAt = () => null as unknown as string; // no loose bricks under the hands
+    const calls: Array<{ x: number | null; press: boolean }> = [];
+    s.interaction.carryingPiece = () => true;
+    s.interaction.buildAreaOverride = (cursor, press) => {
+      calls.push({ x: cursor?.x ?? null, press });
+      return true;
+    };
+    return { ...s, calls, last: () => calls.at(-1)! };
+  }
+  const at = (x: number | null, gesture = 'open', pressCount = 0, lastActive = 1): InputFrame => ({
+    ...sample(x, gesture, pressCount), lastActive,
+  });
+
+  it('stays with the build hand while the other hand moves', () => {
+    const { interaction, last } = carrying();
+    interaction.updateHands([at(0.2), at(0.3, 'open', 0, 5)], 10);
+    expect(last().x).toBe(0.2);
+    interaction.updateHands([at(0.21), at(0.4, 'open', 0, 50)], 20);
+    expect(last().x).toBe(0.21);
+    expect(interaction.carryingHand).toBe(0);
+    expect(interaction.isHandGrabbing(0)).toBe(true);
+    expect(interaction.isHandGrabbing(1)).toBe(false);
+  });
+
+  it("ignores the other hand's grasp and places only on the carrying hand's grasp", () => {
+    const { interaction, last } = carrying();
+    interaction.updateHands([at(0.2), at(0.3)], 10);
+    interaction.updateHands([at(0.2), at(0.3, 'grasp', 1)], 20);
+    expect(last()).toEqual({ x: 0.2, press: false });
+    interaction.updateHands([at(0.2, 'grasp', 1), at(0.3, 'grasp', 1)], 30);
+    expect(last()).toEqual({ x: 0.2, press: true });
+  });
+
+  it('keeps the piece through a short tracking dropout, and hands it over only after a longer one', () => {
+    const { interaction, last } = carrying();
+    interaction.updateHands([at(0.2), at(0.3)], 0);
+    interaction.updateHands([at(null), at(0.3)], 100);
+    expect(last().x).toBeNull();
+    interaction.updateHands([at(0.25), at(0.3)], 500);
+    expect(last().x).toBe(0.25);
+    interaction.updateHands([at(null), at(0.3)], 600);
+    interaction.updateHands([at(null), at(0.3)], 1300);
+    expect(interaction.carryingHand).toBe(0);
+    interaction.updateHands([at(null), at(0.3)], 1500);
+    expect(interaction.carryingHand).toBe(1);
+    expect(last().x).toBe(0.3);
+    interaction.updateHands([at(0.2), at(0.31)], 1600);
+    expect(last().x).toBe(0.31);
+  });
+
+  it('starts with the other hand when the build hand is out of view, and keeps it there', () => {
+    const { interaction, last } = carrying();
+    interaction.updateHands([at(null), at(0.3)], 10);
+    interaction.updateHands([at(0.2, 'open', 0, 99), at(0.3)], 20);
+    expect(interaction.carryingHand).toBe(1);
+    expect(last().x).toBe(0.3);
+  });
+
+  it('frees both hands once no set piece is carried', () => {
+    const { interaction } = carrying();
+    interaction.updateHands([at(0.2), at(0.3)], 10);
+    interaction.carryingPiece = () => false;
+    expect(interaction.carryingHand).toBeNull();
+    expect(interaction.isHandGrabbing(0)).toBe(false);
+  });
+});

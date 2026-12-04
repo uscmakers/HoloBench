@@ -134,6 +134,9 @@ interaction.extraAction = (action, value) => {
   return true;
 };
 
+// While building a set, the piece stays with one hand; the other hand turns the view.
+interaction.carryingPiece = buildingSet;
+
 // While building a set, undo/redo walk through its pieces.
 interaction.historyOverride = () =>
   !freeBuild && setView.mode === 'build' ? { canUndo: setView.canUndo, canRedo: setView.canRedo } : null;
@@ -312,20 +315,22 @@ function frame(now: number) {
     }
   });
 
+  const buildSide = hand.swapHands ? 'Left' : 'Right';
+  const viewSide = hand.swapHands ? 'Right' : 'Left';
   $('hud-source').textContent = `Input: ${active === hand ? 'Hand' : 'Mouse'}`;
   $('hud-set').textContent = setStatus();
   const held = interaction.held;
+  const carrier = interaction.carryingHand;
+  const inHand = active === hand && carrier !== null ? ` in your ${(carrier === 0 ? buildSide : viewSide).toLowerCase()} hand` : '';
   $('hud-held').textContent = buildingSet()
     ? setView.anchored
-      ? 'Holding the next piece'
-      : `Holding the first piece · set turned ${setView.turns * 90}°`
+      ? `Holding the next piece${inHand}`
+      : `Holding the first piece${inHand} · set turned ${setView.turns * 90}°`
     : held
       ? `Holding ${held.type.replace('x', '×')} at ${held.rot}°`
       : 'Holding nothing';
   $('hud-message').textContent = interaction.message;
   $('hud-message').className = interaction.messageKind;
-  const buildSide = hand.swapHands ? 'Left' : 'Right';
-  const viewSide = hand.swapHands ? 'Right' : 'Left';
   $('hand-status').innerHTML =
     hand.status === 'running'
       ? `<span class="build">${buildSide}: ${describe(hand.gestures)}</span><br>` +

@@ -5,6 +5,9 @@ import type { BuildModel, Reason } from '../model/build';
 import type { BuildView } from '../scene/view';
 import { placementAt } from './target';
 
+/** How long the hand carrying a set piece may be out of view before the other hand can take the piece. */
+const CARRY_HANDOFF_MS = 800;
+
 const REASON_TEXT: Record<Reason, string> = {
   out_of_bounds: 'Off the baseplate',
   collision: 'Something is in the way',
@@ -44,6 +47,11 @@ export class Interaction {
    * from free-brick placing. Called with a null cursor when the cursor is over the tray or gone.
    */
   buildAreaOverride: (cursor: { x: number; y: number } | null, pressStarted: boolean) => boolean = () => false;
+  /**
+   * True while the app hands the user pieces of a set to carry (see buildAreaOverride). The piece then
+   * stays with one hand, and the other hand is left free to turn the view.
+   */
+  carryingPiece: () => boolean = () => false;
   /** Replaces the editor's undo/redo state for the tray buttons while something else owns undo (null = editor's). */
   historyOverride: () => { canUndo: boolean; canRedo: boolean } | null = () => null;
   /** Called after every action, e.g. to close or refresh a menu. */
@@ -64,6 +72,10 @@ export class Interaction {
   // UI/palette interactions retain their existing single-hand behavior.
   private handOwner: number | null = null;
   private handPresses = [0, 0];
+  private handReleases = [0, 0];
+  /** Set building: the hand carrying the set's piece, and when it went out of sight (0 = in sight). */
+  private carryHand: number | null = null;
+  private carryLostAt = 0;
   private handGrabs: [HandGrab | null, HandGrab | null] = [null, null];
   private blockOwners = new Map<string, number>();
 
@@ -76,14 +88,46 @@ export class Interaction {
   }
 
   isHandGrabbing(hand: number): boolean {
-    return !!this.handGrabs[hand] || this.handOwner === hand;
+    return !!this.handGrabs[hand] || this.handOwner === hand || this.carryingHand === hand;
+  }
+
+  /** The hand carrying a set piece, or null when none is (or no set piece is being carried). */
+  get carryingHand(): number | null {
+    return this.carryingPiece() ? this.carryHand : null;
+  }
+
+  /**
+   * Keeps the set piece with the hand that has it. It moves to the other hand only after the
+   * carrying hand has been out of the camera's view for CARRY_HANDOFF_MS. A new piece starts in the
+   * build hand (slot 0) when it is in view.
+   */
+  private pickCarrier(frames: readonly [InputFrame, InputFrame], now: number): number | null {
+    const seen = (hand: number) => !!frames[hand].cursor;
+    if (this.carryHand !== null) {
+      if (seen(this.carryHand)) {
+        this.carryLostAt = 0;
+        return this.carryHand;
+      }
+      if (!this.carryLostAt) this.carryLostAt = now;
+      // Tracking drops a hand for a few frames now and then; that must not hand the piece over.
+      if (now - this.carryLostAt < CARRY_HANDOFF_MS) return this.carryHand;
+      this.carryHand = null;
+    }
+    const next = seen(0) ? 0 : seen(1) ? 1 : null;
+    if (next !== null) {
+      this.carryHand = next;
+      this.carryLostAt = 0;
+    }
+    return next;
   }
 
   /** Each hand carries its own stack; every member is reserved until that hand releases. */
   updateHands(frames: readonly [InputFrame, InputFrame], now: number) {
     if (now > this.messageUntil) this.message = '';
     const presses = frames.map((f, i) => !!f.cursor && f.pressed && f.pressCount !== this.handPresses[i]);
+    const releases = frames.map((f, i) => f.releaseCount !== this.handReleases[i]);
     this.handPresses = frames.map((f) => f.pressCount);
+    this.handReleases = frames.map((f) => f.releaseCount);
     let handled = this.hasHandBlockGrab;
 
     // Acquire before processing releases: an occupied block cannot be handed off in the same frame.
@@ -162,6 +206,16 @@ export class Interaction {
       if (!this.hasHandBlockGrab) this.setHover(null);
       return;
     }
+
+    // Set building: only the carrying hand moves and places the piece; the other stays free for the view.
+    if (this.carryingPiece()) {
+      this.handOwner = null;
+      const carrier = this.pickCarrier(frames, now);
+      const f = carrier === null ? null : frames[carrier];
+      this.update(f?.cursor ?? null, !!f && presses[carrier!], now, f?.gesture ?? 'none', !!f && releases[carrier!]);
+      return;
+    }
+    this.carryHand = null;
 
     // Existing tray and new-brick placement flow, when no placed blocks are carried.
     if (this.handOwner === null) {
