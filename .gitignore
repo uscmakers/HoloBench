@@ -3,3 +3,5 @@ dist/
 # Copied from node_modules by `npm install` (postinstall)
 public/mediapipe/
 .DS_Store
+# arduino-cli build output
+hardware/**/build/

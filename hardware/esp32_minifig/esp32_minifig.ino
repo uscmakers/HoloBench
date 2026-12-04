@@ -43,10 +43,17 @@
 
 MatrixPanel_I2S_DMA *display = nullptr;
 
-// Colours as they look right on the panels (LED red and yellow run hot, so they're toned down).
-// BLACK is the face print.
-const uint8_t PALETTE[NCOLS][3] = {{255, 200, 0}, {90, 4, 2}, {30, 90, 255}, {0, 0, 0}};
-const float   SHINE[NCOLS]      = {0.45f, 0.0f, 0.35f, 0.0f};   // highlight per colour
+// Saturated colours: the panel library already applies a perceptual (CIE) curve, so dim
+// values come out much darker than they look on a screen. BLACK is the face print.
+const uint8_t PALETTE[NCOLS][3] = {{255, 190, 0}, {230, 8, 0}, {0, 70, 255}, {0, 0, 0}};
+const float   SHINE[NCOLS]      = {0.5f, 0.25f, 0.4f, 0.0f};   // highlight per colour
+
+// Contrast. Little ambient light gives deep shadows; the curve pushes lit faces toward
+// full colour. Edges where the depth jumps (an arm in front of the body) get a dark outline.
+const float AMBIENT = 0.06f;      // light on faces turned away from the light
+const float LIGHT_CURVE = 0.7f;   // < 1 brightens the lit side faster
+const int16_t EDGE_DZ = 60;       // depth jump (0.01 mm units) that counts as an edge
+const uint8_t BRIGHTNESS = 70;    // panel brightness 0..255
 
 // ---------------- view ----------------
 const float MM = 0.1f;            // mesh units -> mm
@@ -115,7 +122,7 @@ static void transform(int view, int v0, int v1, float spin, float zoom) {
     if (n.z < 0) n = {-n.x, -n.y, -n.z};   // light both sides; the depth buffer hides the back
     float d = dot(n, LIGHT) / 127.0f;
     if (d < 0) d = 0;
-    sv[i].light = (uint8_t)(255 * (0.25f + 0.75f * d));
+    sv[i].light = (uint8_t)(255 * (AMBIENT + (1 - AMBIENT) * powf(d, LIGHT_CURVE)));
     sv[i].spec = (uint8_t)(255 * powf(d, 14.0f));
   }
 }
@@ -152,6 +159,22 @@ static void drawTri(const SV &a, const SV &b, const SV &c, uint8_t col) {
   }
 }
 
+// Darkens the far side of every depth jump, so overlapping parts of the same colour separate.
+static void outline() {
+  for (int y = 0; y < S; y++)
+    for (int x = 0; x < S; x++) {
+      int i = y * S + x;
+      int16_t z = zb[i];
+      if (z == INT16_MIN) continue;
+      bool edge = false;
+      if (x > 0 && zb[i - 1] != INT16_MIN && zb[i - 1] - z > EDGE_DZ) edge = true;
+      if (x < S - 1 && zb[i + 1] != INT16_MIN && zb[i + 1] - z > EDGE_DZ) edge = true;
+      if (y > 0 && zb[i - S] != INT16_MIN && zb[i - S] - z > EDGE_DZ) edge = true;
+      if (y < S - 1 && zb[i + S] != INT16_MIN && zb[i + S] - z > EDGE_DZ) edge = true;
+      if (edge) fb[i] = (fb[i] >> 2) & 0x39E7;   // a quarter of the colour in every channel
+    }
+}
+
 // Renders one piece (or WHOLE) into fb; view < 0 leaves the panel blank.
 static void render(int view, float spin, float zoom) {
   for (int i = 0; i < S * S; i++) { fb[i] = 0; zb[i] = INT16_MIN; }
@@ -162,6 +185,7 @@ static void render(int view, float spin, float zoom) {
     const uint16_t *tri = MESH_TRI[t];
     drawTri(sv[tri[0]], sv[tri[1]], sv[tri[2]], MESH_TRI_COL[t]);
   }
+  outline();
 }
 
 // mirror = flipped left/right, for the right panel. Mirroring the picture is the same as
@@ -264,7 +288,7 @@ void setup() {
     Serial.println("Matrix init failed (not enough memory?)");
     while (true) delay(1000);
   }
-  display->setBrightness8(45);
+  display->setBrightness8(BRIGHTNESS);
   display->clearScreen();
   LIGHT = norm({-0.35f, 0.45f, 0.82f});
   vcx = cosf(TILT); vsx = sinf(TILT);
