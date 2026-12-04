@@ -1,6 +1,6 @@
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { OneEuroFilter } from './oneEuro';
-import { GestureDetector } from './gestures';
+import { DEFAULT_THRESHOLDS, GestureDetector, VIEW_PINCH } from './gestures';
 import {
   DEFAULT_ZONE,
   type Point3,
@@ -253,6 +253,17 @@ export class HandInput implements InputSource {
     });
   }
 
+  /**
+   * The hand that turns the view gets an easier pinch: the view hand, unless it is holding something,
+   * or the build hand while only the view hand holds something.
+   */
+  private setViewing(detector: GestureDetector, slot: number) {
+    const viewing = !this.holding[slot] && (slot === 1 || this.holding[1 - slot]);
+    const t = viewing ? VIEW_PINCH : DEFAULT_THRESHOLDS;
+    detector.thresholds.pinchClose = t.pinchClose;
+    detector.thresholds.pinchOpen = t.pinchOpen;
+  }
+
   private viewBlocked(slot: number, now: number) {
     return this.holding[slot] || now - this.releasedAt[slot] < RELEASE_VIEW_BLOCK_MS;
   }
@@ -282,6 +293,7 @@ export class HandInput implements InputSource {
     this.viewLandmarks = lm;
     this.viewRatio = pinchRatio(world);
     const previous = this.viewGestures.gesture;
+    this.setViewing(this.viewGestures, 1);
     const started = this.viewGestures.update(world);
     if (started === 'fist') this.events.push('cancel');
     const pinched = this.viewGestures.gesture === 'pinch' && !this.viewBlocked(1, now);
@@ -327,6 +339,7 @@ export class HandInput implements InputSource {
     this.landmarks = lm;
     this.ratio = pinchRatio(world);
     const previous = this.gestures.gesture;
+    this.setViewing(this.gestures, 0);
     const started = this.gestures.update(world);
     if (started === 'fist') this.events.push('cancel');
     const t = now / 1000;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GestureDetector, classify, measure } from './gestures';
+import { DEFAULT_THRESHOLDS, GestureDetector, classify, measure } from './gestures';
 import type { Point3 } from './handMath';
 
 /**
@@ -69,5 +69,40 @@ describe('GestureDetector', () => {
     g.update(hand({ index: 0.1 }));
     expect(g.update(null)).toBe('none');
     expect(g.gesture).toBe('none');
+  });
+});
+
+describe('pinch with the other fingers curled', () => {
+  // Thumb and index tips meet out in front; middle, ring and pinky are curled toward the palm.
+  function curledPinch(gap = 0.05): Point3[] {
+    const lm = hand();
+    lm[4] = { x: 0, y: 1.3, z: 0 };
+    lm[8] = { x: gap, y: 1.3, z: 0 };
+    lm[12] = { x: 0.1, y: 0.85, z: 0 };
+    lm[16] = { x: 0.2, y: 0.85, z: 0 };
+    lm[20] = { x: 0.3, y: 0.85, z: 0 };
+    return lm;
+  }
+
+  it('reads as a pinch, not a grasp or a fist', () => {
+    const m = measure(curledPinch());
+    expect(m.grasping).toBe(true); // the old rule saw a grasp here
+    expect(m.curl).toBeLessThan(DEFAULT_THRESHOLDS.fistBelow); // ...and the curl of a fist
+    expect(classify(m, 'open')).toBe('pinch');
+  });
+
+  it('still reads all five tips together as a grasp, and a curled index as a fist', () => {
+    const grasp = hand({ index: 0.1, middle: 0.15, reach: 1.3, pinky: 0.2 });
+    grasp[16] = { x: 0.18, y: 1.3, z: 0 };
+    expect(classify(measure(grasp), 'open')).toBe('grasp');
+    expect(classify(measure(hand({ reach: 0.6, index: 0.1 })), 'open')).toBe('fist');
+  });
+
+  it('starts sooner with the view-hand thresholds', () => {
+    const loose = curledPinch(0.35);
+    loose[12] = { x: 0.15, y: 0.8, z: 0 }; // middle curled a little deeper, clearly apart from the thumb
+    const m = measure(loose);
+    expect(classify(m, 'open')).not.toBe('pinch');
+    expect(classify(m, 'open', { ...DEFAULT_THRESHOLDS, pinchClose: 0.4, pinchOpen: 0.58 })).toBe('pinch');
   });
 });

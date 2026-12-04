@@ -7,6 +7,8 @@ export interface GestureMetrics {
   index: number;
   /** Thumb tip to middle tip, divided by palm length. */
   middle: number;
+  /** Index tip to wrist, divided by palm length. Small = index curled into the palm (a fist, not a pinch). */
+  indexReach: number;
   /** Average fingertip-to-wrist distance, divided by palm length. Small = fingers curled. */
   curl: number;
   /** Index tip to pinky tip, divided by palm length. Large = fingers fanned out. */
@@ -37,6 +39,7 @@ export function measure(world: Point3[]): GestureMetrics {
   return {
     index: dist(world[4], world[8]) / palm,
     middle: dist(world[4], world[12]) / palm,
+    indexReach: dist(world[8], world[0]) / palm,
     curl,
     spread: dist(world[8], world[20]) / palm,
     // Tip vs middle joint (PIP) of each finger: works at any hand angle, unlike a fixed length.
@@ -60,6 +63,17 @@ export interface GestureThresholds {
   palmCurl: number;
 }
 
+/**
+ * A pinch whose index tip reaches at least this far out (palm lengths) and whose middle tip is at
+ * least CLEAR_PINCH_GAP farther from the thumb than the index tip counts as a pinch even when the
+ * other fingers are curled, which otherwise reads as a grasp or a fist.
+ */
+const PINCH_REACH = 1.15;
+const CLEAR_PINCH_GAP = 0.12;
+
+/** Pinch thresholds for the hand turning the view: easier to start, slower to let go. */
+export const VIEW_PINCH = { pinchClose: 0.4, pinchOpen: 0.58 };
+
 export const DEFAULT_THRESHOLDS: GestureThresholds = {
   pinchClose: 0.3,
   pinchOpen: 0.45,
@@ -77,9 +91,11 @@ export const DEFAULT_THRESHOLDS: GestureThresholds = {
  */
 export function classify(m: GestureMetrics, current: Gesture, t: GestureThresholds = DEFAULT_THRESHOLDS): Gesture {
   const fist = m.curl < (current === 'fist' ? t.fistAbove : t.fistBelow);
+  const indexPinch = m.index < (current === 'pinch' ? t.pinchOpen : t.pinchClose);
+  // Thumb on index with the index reaching out and the middle finger apart: a pinch, whatever the rest do.
+  if (indexPinch && m.indexReach > PINCH_REACH && m.middle > m.index + CLEAR_PINCH_GAP) return 'pinch';
   if (m.grasping) return 'grasp';
   if (fist) return 'fist';
-  const indexPinch = m.index < (current === 'pinch' ? t.pinchOpen : t.pinchClose);
   if (indexPinch) return 'pinch';
   // Middle pinch only counts when the index finger is clearly apart, so a sloppy full pinch isn't misread.
   const middlePinch = m.middle < (current === 'middle' ? t.pinchOpen : t.pinchClose) && m.index > t.pinchOpen;
