@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "export:esp32": "node scripts/export-esp32-minifig.mjs",
     "postinstall": "node scripts/copy-mediapipe-wasm.cjs"
   },
   "devDependencies": {

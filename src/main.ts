@@ -10,6 +10,8 @@ import { LDrawSetView, SETS, previewSet } from './scene/ldrawSet';
 import * as THREE from 'three';
 import { Interaction } from './app/interaction';
 import { studIcon } from './app/studIcon';
+import { ledCommandFor } from './hardware/ledFigure';
+import { LedLink } from './hardware/ledLink';
 
 const GESTURE_NAMES = {
   none: 'not seen',
@@ -200,6 +202,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft') interaction.runAction('step', '-1');
   else if (e.key === 'n' || e.key === 'N') interaction.runAction('set');
   else if (e.key === 'b' || e.key === 'B') interaction.runAction('setmode', setView.mode === 'build' ? 'built' : 'build');
+  else if (e.key === 'l' || e.key === 'L') toggleLed();
   else if (e.key === 'p' || e.key === 'P') setProjectorMode(!document.body.classList.contains('projector'));
   else if (e.key === '0') view.resetView();
   else if (e.key === '9') frameSet();
@@ -333,10 +336,42 @@ function frame(now: number) {
           ? `Error: ${hand.error}`
           : 'Camera off. Mouse works: left-click places, right-drag orbits.';
   if (hand.status === 'running') drawHandDebug($('hand-debug'), hand);
+  led.show(ledCommand(), now);
 
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
+// LED panels (ESP32 over USB serial) show the minifigure piece in the user's hand.
+const led = new LedLink();
+const LED_STATUS = {
+  unsupported: 'LED panels need Chrome or Edge (Web Serial)',
+  disconnected: 'LED panels not connected',
+  connecting: 'Connecting to LED panels…',
+  connected: 'LED panels connected',
+  error: 'LED panels error',
+};
+function showLedStatus() {
+  $('led-status').textContent = led.status === 'error' ? `${LED_STATUS.error}: ${led.error}` : LED_STATUS[led.status];
+  $('led-connect').textContent = led.status === 'connected' ? 'Disconnect LED panels (L)' : 'Connect LED panels (L)';
+  $<HTMLButtonElement>('led-connect').disabled = led.status === 'unsupported';
+}
+function toggleLed() {
+  void (led.status === 'connected' ? led.disconnect() : led.connect());
+}
+led.onStatus = showLedStatus;
+showLedStatus();
+void led.reconnect();
+$('led-connect').addEventListener('click', toggleLed);
+function ledCommand() {
+  return ledCommandFor({
+    freeBuild,
+    setId: setView.info?.id ?? null,
+    mode: setView.mode,
+    complete: setView.complete,
+    heldPiece: setView.pieces[setView.placed]?.obj.name ?? null,
+  });
+}
+
 // Exposed for debugging in the browser console.
-Object.assign(window, { model, view, hand, interaction, setView });
+Object.assign(window, { model, view, hand, interaction, setView, led });
