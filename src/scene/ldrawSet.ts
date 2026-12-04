@@ -8,7 +8,7 @@ export interface SetInfo {
   file: string;
 }
 
-/** Real LEGO sets from the LDraw Official Model Repository, packed with their parts (see public/ldraw/README.md). */
+/** Packed LDraw sets and custom builds (see public/ldraw/README.md). */
 export const SETS: SetInfo[] = [
   { id: '4838-1', name: 'Mini Vehicles', file: '4838-1-MiniVehicles.mpd_Packed.mpd' },
   { id: '889-1', name: 'Radar Truck', file: '889-1-RadarTruck.mpd_Packed.mpd' },
@@ -25,6 +25,7 @@ export const SETS: SetInfo[] = [
   { id: '4494-1', name: 'Imperial Shuttle (mini)', file: '4494-1-Imperial Shuttle-Mini.mpd_Packed.mpd' },
   { id: '7140-1', name: 'X-wing Fighter', file: '7140-1-X-wingFighter.mpd_Packed.mpd' },
   { id: '10174-1', name: 'Imperial AT-ST (UCS)', file: '10174-1-ImperialAT-ST-UCS.mpd_Packed.mpd' },
+  { id: 'HB-MINIFIG', name: 'Classic Minifigure', file: 'holobench-classic-minifigure.mpd' },
 ];
 
 /** 'build': the user places the set piece by piece. 'built': the finished set, steppable. */

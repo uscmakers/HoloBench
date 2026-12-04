@@ -36,3 +36,17 @@ Part authors are credited in each part's header inside the packed files.
 To add a set, pack it with three.js's `utils/packLDrawModel.mjs` against a full
 LDraw library (https://library.ldraw.org/library/updates/complete.zip), drop
 the result here and add it to `SETS` in `src/scene/ldrawSet.ts`.
+
+## Classic Minifigure (custom five-piece build)
+
+`holobench-classic-minifigure.mpd` is a custom HoloBench assembly inspired by
+its reference image, not an official numbered LEGO set. It has five steps:
+blue hips and both legs; plain red torso; red right arm with yellow hand;
+red left arm with yellow hand; yellow standard-grin head.
+
+The packed official parts and primitives are reused from the Radar Truck file
+already distributed here. Their original author and CCAL 2.0 headers are
+preserved in every dependency. The custom assembly and plain torso faces are
+credited to HoloBench contributors and distributed under the same license.
+The plain torso reuses Steve Bliss's `s/973s01.dat` shell. No outside part
+library or extra downloads are required to load this build.
