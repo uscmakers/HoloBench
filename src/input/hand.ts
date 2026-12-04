@@ -1,4 +1,4 @@
-import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
+import type { HandLandmarker } from '@mediapipe/tasks-vision';
 import { OneEuroFilter } from './oneEuro';
 import { GestureDetector } from './gestures';
 import {
@@ -15,9 +15,7 @@ import {
   pinchRatio,
 } from './handMath';
 import type { InputFrame, InputSource } from './types';
-
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+import { type Detection, type WorkerReply, createLandmarker, toDetection } from './handDetect';
 
 const MOVE_EPSILON = 0.003;
 // A hand missing for longer than this starts fresh, placed by its left/right label.
@@ -54,6 +52,15 @@ export class HandInput implements InputSource {
   viewLandmarks: Point3[] | null = null;
   viewRatio: number | null = null;
 
+  /** Detection runs in a worker (handWorker.ts); the page-thread landmarker is the fallback. */
+  private worker: Worker | null = null;
+  /** A frame is with the worker; the next one is sent when its result comes back. */
+  private busy = false;
+  /** Recent time per detection (ms, smoothed), and where detection runs: shown in the hand panel. */
+  detectMs = 0;
+  get detectsOffPage() {
+    return !!this.worker;
+  }
   private landmarker: HandLandmarker | null = null;
   private lastVideoTime = -1;
   private fx = new OneEuroFilter();
@@ -126,15 +133,7 @@ export class HandInput implements InputSource {
       this.video.muted = true;
       this.video.playsInline = true;
       await this.video.play();
-      const fileset = await FilesetResolver.forVisionTasks(`${import.meta.env.BASE_URL}mediapipe`);
-      this.landmarker = await HandLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
-        runningMode: 'VIDEO',
-        numHands: 2,
-        minHandDetectionConfidence: 0.6,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      });
+      await this.startDetector();
       this.status = 'running';
     } catch (e) {
       this.status = 'error';
@@ -152,11 +151,84 @@ export class HandInput implements InputSource {
     }
   }
 
-  /** Runs detection if the camera has a new frame. Call once per animation frame. */
+  /** Base URL of the MediaPipe wasm files (copied into public/ by the postinstall script). */
+  private wasmBase() {
+    return new URL(`${import.meta.env.BASE_URL}mediapipe`, location.href).href;
+  }
+
+  /** Loads the hand model in a worker, or on the page if a worker can't run it. */
+  private async startDetector() {
+    try {
+      const worker = new Worker(new URL('./handWorker.ts', import.meta.url), { type: 'module' });
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Hand worker took too long to load')), 30000);
+        worker.onmessage = (e: MessageEvent<WorkerReply>) => {
+          clearTimeout(timer);
+          if (e.data.type === 'ready') resolve();
+          else reject(new Error(e.data.type === 'error' ? e.data.message : 'Unexpected reply'));
+        };
+        worker.onerror = (e) => {
+          clearTimeout(timer);
+          reject(new Error(e.message || 'Hand worker failed'));
+        };
+        worker.postMessage({ type: 'init', base: this.wasmBase() });
+      });
+      worker.onmessage = (e: MessageEvent<WorkerReply>) => this.onWorkerReply(e.data);
+      worker.onerror = (e) => this.workerFailed(e.message);
+      this.worker = worker;
+    } catch (e) {
+      console.warn('Hand tracking runs on the page instead of a worker:', e);
+      this.landmarker = await createLandmarker(this.wasmBase(), false);
+    }
+  }
+
+  private onWorkerReply(reply: WorkerReply) {
+    this.busy = false;
+    if (reply.type === 'result') {
+      this.noteDetectTime(reply.ms);
+      this.apply(reply.detection, performance.now());
+    }
+    else if (reply.type === 'error') console.warn('Hand worker:', reply.message);
+  }
+
+  /** The worker broke while running: carry on with detection on the page. */
+  private workerFailed(message: string) {
+    console.warn('Hand worker stopped; running on the page instead:', message);
+    this.worker?.terminate();
+    this.worker = null;
+    this.busy = false;
+    void createLandmarker(this.wasmBase(), false).then((l) => (this.landmarker = l));
+  }
+
+  /** Starts detection if the camera has a new frame. Call once per animation frame. */
   update(now: number) {
-    if (!this.landmarker || this.video.currentTime === this.lastVideoTime) return;
+    if (this.video.readyState < 2 || this.video.currentTime === this.lastVideoTime) return;
+    if (this.worker) {
+      // One frame at a time: a frame that arrives while the worker is busy is skipped.
+      if (this.busy) return;
+      this.lastVideoTime = this.video.currentTime;
+      this.busy = true;
+      const worker = this.worker;
+      createImageBitmap(this.video)
+        .then((bitmap) => worker.postMessage({ type: 'frame', bitmap, time: now }, [bitmap]))
+        .catch(() => (this.busy = false));
+      return;
+    }
+    if (!this.landmarker) return;
     this.lastVideoTime = this.video.currentTime;
-    const result = this.landmarker.detectForVideo(this.video, now);
+    const t0 = performance.now();
+    const detection = toDetection(this.landmarker.detectForVideo(this.video, now));
+    this.noteDetectTime(performance.now() - t0);
+    this.apply(detection, now);
+  }
+
+  private noteDetectTime(ms: number) {
+    this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
+    if (ms > 250) console.warn(`Hand detection took ${Math.round(ms)} ms`);
+  }
+
+  /** Feeds one detection into both hands' cursors, gestures and view motion. */
+  private apply(result: Detection, now: number) {
     const labels = result.handedness.map((h) => h[0]?.categoryName);
     const xs = result.landmarks.map((lm) => palmCenter(lm).x);
     const roles = assignRoles(labels, xs, this.swapHands);

@@ -38,7 +38,8 @@ export class BuildView {
     private model: BuildModel,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // 1.5x is sharp enough on a Retina screen and draws about half the pixels of 2x.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     container.appendChild(this.renderer.domElement);
 
     // No shadows: with no baseplate there is nothing for them to fall on.

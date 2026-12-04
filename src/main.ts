@@ -31,6 +31,14 @@ function describe(g: GestureDetector) {
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+// The HUD is refreshed every frame; writing only what changed spares the page a relayout each frame.
+const shown = new Map<string, string>();
+function hud(id: string, value: string, html = false) {
+  if (shown.get(id) === value) return;
+  shown.set(id, value);
+  if (html) $(id).innerHTML = value;
+  else $(id).textContent = value;
+}
 
 const model = new BuildModel(32, 32);
 const view = new BuildView($('stage'), model);
@@ -317,29 +325,30 @@ function frame(now: number) {
 
   const buildSide = hand.swapHands ? 'Left' : 'Right';
   const viewSide = hand.swapHands ? 'Right' : 'Left';
-  $('hud-source').textContent = `Input: ${active === hand ? 'Hand' : 'Mouse'}`;
-  $('hud-set').textContent = setStatus();
+  hud('hud-source', `Input: ${active === hand ? 'Hand' : 'Mouse'}`);
+  hud('hud-set', setStatus());
   const held = interaction.held;
   const carrier = interaction.carryingHand;
   const inHand = active === hand && carrier !== null ? ` in your ${(carrier === 0 ? buildSide : viewSide).toLowerCase()} hand` : '';
-  $('hud-held').textContent = buildingSet()
+  hud('hud-held', buildingSet()
     ? setView.anchored
       ? `Holding the next piece${inHand}`
       : `Holding the first piece${inHand} · set turned ${setView.turns * 90}°`
     : held
       ? `Holding ${held.type.replace('x', '×')} at ${held.rot}°`
-      : 'Holding nothing';
-  $('hud-message').textContent = interaction.message;
-  $('hud-message').className = interaction.messageKind;
-  $('hand-status').innerHTML =
+      : 'Holding nothing');
+  hud('hud-message', interaction.message);
+  if ($('hud-message').className !== interaction.messageKind) $('hud-message').className = interaction.messageKind;
+  hud('hand-status',
     hand.status === 'running'
       ? `<span class="build">${buildSide}: ${describe(hand.gestures)}</span><br>` +
-        `<span class="view">${viewSide}: ${describe(hand.viewGestures)}</span>`
+        `<span class="view">${viewSide}: ${describe(hand.viewGestures)}</span><br>` +
+        `Tracking ${hand.detectsOffPage ? 'in background' : 'on page'} · ${Math.round(hand.detectMs)} ms`
       : hand.status === 'loading'
         ? 'Starting camera and model…'
         : hand.status === 'error'
           ? `Error: ${hand.error}`
-          : 'Camera off. Mouse works: left-click places, right-drag orbits.';
+          : 'Camera off. Mouse works: left-click places, right-drag orbits.', true);
   if (hand.status === 'running') drawHandDebug($('hand-debug'), hand);
   led.show(ledCommand(), now);
 
