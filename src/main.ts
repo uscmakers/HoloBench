@@ -1,3 +1,4 @@
+import { elementAtAppPoint, isDisplayMirrored } from './app/display';
 import { HandInput } from './input/hand';
 import type { GestureDetector } from './input/gestures';
 import { drawHandDebug } from './input/handDebug';
@@ -39,6 +40,13 @@ function hud(id: string, value: string, html = false) {
   if (html) $(id).innerHTML = value;
   else $(id).textContent = value;
 }
+
+function setMirrorMode(on: boolean) {
+  document.body.classList.toggle('mirrored', on);
+  $('mirror-toggle').textContent = `Mirror: ${on ? 'on' : 'off'} (M)`;
+  $('mirror-toggle').setAttribute('aria-pressed', String(on));
+}
+setMirrorMode(true);
 
 const model = new BuildModel(32, 32);
 const view = new BuildView($('stage'), model);
@@ -213,6 +221,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft') interaction.runAction('step', '-1');
   else if (e.key === 'n' || e.key === 'N') interaction.runAction('set');
   else if (e.key === 'b' || e.key === 'B') interaction.runAction('setmode', setView.mode === 'build' ? 'built' : 'build');
+  else if (e.key === 'm' || e.key === 'M') setMirrorMode(!isDisplayMirrored());
   else if (e.key === 'l' || e.key === 'L') toggleLed();
   else if (e.key === 'p' || e.key === 'P') setProjectorMode(!document.body.classList.contains('projector'));
   else if (e.key === '0') view.resetView();
@@ -237,6 +246,8 @@ async function fillCameraList() {
 cameraSelect.addEventListener('change', () => void hand.useCamera(cameraSelect.value));
 navigator.mediaDevices?.addEventListener?.('devicechange', () => void fillCameraList());
 void fillCameraList();
+
+$('mirror-toggle').addEventListener('click', () => setMirrorMode(!isDisplayMirrored()));
 
 $('projector-toggle').addEventListener('click', () => setProjectorMode(!document.body.classList.contains('projector')));
 document.addEventListener('fullscreenchange', () => {
@@ -301,7 +312,7 @@ function frame(now: number) {
 
   // A click outside the set gallery closes it.
   if (pressStarted && f?.cursor && !gallery.hidden) {
-    const el = document.elementFromPoint(f.cursor.x * innerWidth, f.cursor.y * innerHeight);
+    const el = elementAtAppPoint(f.cursor);
     if (!gallery.contains(el)) {
       gallery.hidden = true;
       pressStarted = false;

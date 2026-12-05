@@ -9,7 +9,7 @@ const sample = (x: number | null, gesture = 'open', pressCount = 0): InputFrame 
   pressCount, releaseCount: gesture === 'grasp' ? 0 : pressCount, lastActive: 1,
 });
 
-function setup() {
+function setup(mirrored = false) {
   const model = new BuildModel();
   const added = model.add({ type: '2x2', x: 0, y: 0, z: 0, rot: 0 }, '#c91a09');
   if (!added.ok) throw new Error('setup failed');
@@ -21,7 +21,8 @@ function setup() {
   };
   const canvas = { closest: () => null };
   vi.stubGlobal('document', {
-    elementFromPoint: (x: number) => x > 500 ? chip : canvas,
+    body: { classList: { contains: () => mirrored } },
+    elementFromPoint: (x: number) => (mirrored ? 1000 - x : x) > 500 ? chip : canvas,
     querySelectorAll: () => [],
   });
   const view = {
@@ -263,5 +264,22 @@ describe('carrying a set piece', () => {
     interaction.carryingPiece = () => false;
     expect(interaction.carryingHand).toBeNull();
     expect(interaction.isHandGrabbing(0)).toBe(false);
+  });
+});
+
+
+describe('projector-mirrored interaction', () => {
+  it.each([0, 1])('lets hand %i grab a block and the other point at its reflected color chip', (owner) => {
+    const { model, id, interaction } = setup(true);
+    const frames: [InputFrame, InputFrame] = [sample(null), sample(null)];
+    frames[owner] = sample(0.2, 'grasp', 1);
+    interaction.updateHands(frames, 10);
+    expect(interaction.isHandGrabbing(owner)).toBe(true);
+    frames[1 - owner] = sample(0.8, 'point');
+    interaction.updateHands(frames, 20);
+    expect(model.getBrick(id)).toMatchObject({ color: '#0055bf', x: 0, z: 0 });
+    frames[owner] = sample(0.2, 'open', 1);
+    interaction.updateHands(frames, 30);
+    expect(interaction.hasHandBlockGrab).toBe(false);
   });
 });

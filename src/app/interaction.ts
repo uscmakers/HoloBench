@@ -1,3 +1,4 @@
+import { elementAtAppPoint } from './display';
 import type { InputFrame } from '../input/types';
 import { BRICK_DEFS, type BrickType, PALETTE, isColor, type Rotation, nextRotation, footprintSize } from '../model/bricks';
 import type { Brick, Placement } from '../model/bricks';
@@ -133,7 +134,7 @@ export class Interaction {
     // Acquire before processing releases: an occupied block cannot be handed off in the same frame.
     if (this.handOwner === null) frames.forEach((f, hand) => {
       if (!presses[hand] || this.handGrabs[hand] || !f.cursor) return;
-      const el = document.elementFromPoint(f.cursor.x * innerWidth, f.cursor.y * innerHeight);
+      const el = elementAtAppPoint(f.cursor);
       if (el !== this.view.renderer.domElement) return;
       const id = this.view.brickAt(f.cursor);
       if (!id) return;
@@ -161,7 +162,7 @@ export class Interaction {
         const released = !f.cursor || !f.pressed;
         const other = frames[1 - hand];
         if (!released && other.cursor && other.gesture === 'point' && !this.handGrabs[1 - hand]) {
-          const chip = document.elementFromPoint(other.cursor.x * innerWidth, other.cursor.y * innerHeight)
+          const chip = elementAtAppPoint(other.cursor)
             ?.closest<HTMLElement>('[data-action="color"]') ?? null;
           this.setHover(chip);
           const color = chip?.dataset.value;
@@ -173,7 +174,7 @@ export class Interaction {
           }
         }
         grab.preview = null;
-        const onBuild = f.cursor && document.elementFromPoint(f.cursor.x * innerWidth, f.cursor.y * innerHeight)
+        const onBuild = f.cursor && elementAtAppPoint(f.cursor)
           === this.view.renderer.domElement;
         const root = this.model.getBrick(grab.id)!;
         const hit = onBuild && !grab.recolored ? this.view.pick(f.cursor!) : null;
@@ -259,7 +260,7 @@ export class Interaction {
   update(cursor: { x: number; y: number } | null, pressStarted: boolean, now: number, gesture = 'none', releaseStarted = false) {
     if (now > this.messageUntil) this.message = '';
     const openRelease = releaseStarted && (gesture === 'open' || gesture === 'palm');
-    const el = cursor ? document.elementFromPoint(cursor.x * innerWidth, cursor.y * innerHeight) : null;
+    const el = cursor ? elementAtAppPoint(cursor) : null;
     const button = el?.closest<HTMLElement>('[data-action]') ?? null;
     this.setHover(button);
 

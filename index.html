@@ -6,7 +6,7 @@
     <title>HoloBench</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="mirrored">
     <div id="stage"></div>
 
     <aside id="set-panel">
@@ -67,6 +67,7 @@
         <button type="button" id="hand-start" style="flex: 1">Start hand tracking</button>
       </div>
       <label class="field">Camera <select id="camera-select"></select></label>
+      <button type="button" id="mirror-toggle" aria-pressed="true">Mirror: on (M)</button>
       <button type="button" id="projector-toggle">Projector mode (P)</button>
       <button type="button" id="led-connect" title="Show the minifigure piece in your hand on the ESP32 LED panels (USB)">Connect LED panels (L)</button>
       <div id="led-status"></div>
@@ -77,7 +78,7 @@
         <li><b>Grasp a placed brick with either hand</b> and keep holding; point at a color chip with your other hand to recolor it in place</li>
         <li><b>Grasp a different brick with each hand</b> to move two blocks or stacks at once; open each hand to place its stack. Each stack can be held by only one hand.</li>
         <li><b>Fist (hold)</b> cancel the current action</li>
-        <li><b>Keys</b> G sets · R rotate / turn set · ⌘/Ctrl+Z undo, +Shift redo · ←/→ back/next · B build / show built · N next set · L LED panels · P projector · 9 frame set · 0 whole board</li>
+        <li><b>Keys</b> G sets · R rotate / turn set · ⌘/Ctrl+Z undo, +Shift redo · ←/→ back/next · B build / show built · N next set · L LED panels · M mirror · P projector · 9 frame set · 0 whole board</li>
       </ul>
     </div>
 

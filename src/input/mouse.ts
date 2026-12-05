@@ -1,3 +1,4 @@
+import { viewportToApp } from '../app/display';
 import type { InputFrame, InputSource } from './types';
 
 /** Mouse as a test input: pointer position is the cursor, left button is "pinch". */
@@ -14,7 +15,7 @@ export class MouseInput implements InputSource {
 
   private set(e: PointerEvent, pressed: boolean) {
     this.state = {
-      cursor: { x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight },
+      cursor: viewportToApp({ x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight }),
       pressed,
       pressCount: this.state.pressCount + (pressed && !this.state.pressed ? 1 : 0),
       releaseCount: this.state.releaseCount + (!pressed && this.state.pressed ? 1 : 0),
